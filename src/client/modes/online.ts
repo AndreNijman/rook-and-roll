@@ -4,6 +4,7 @@
 
 import { Chess, type Move, type Square } from 'chess.js';
 import { loginUrl } from '../account';
+import { armGod } from '../god';
 import type { PieceType } from '../art/pieces';
 import { play as sound } from '../audio';
 import { BoardView } from '../board/view';
@@ -439,5 +440,9 @@ export function onlineGame(id: string): Screen {
   };
   window.addEventListener('keydown', keys);
 
-  return { el, dispose() { clearInterval(clockTimer); window.removeEventListener('keydown', keys); relay.close(); spell?.dispose?.(); } };
+  return {
+    el,
+    dispose() { clearInterval(clockTimer); window.removeEventListener('keydown', keys); relay.close(); spell?.dispose?.(); },
+    godCode() { if (spell?.godCode) spell.godCode(); else armGod(); },
+  };
 }

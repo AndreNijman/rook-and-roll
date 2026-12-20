@@ -13,10 +13,16 @@ import { puzzlesScreen } from './modes/puzzles';
 import { playScreen, savedGame } from './modes/play';
 import { spellScreen } from './modes/spell';
 import { BOTS } from './bots';
+import { armGod, listenForGodCode } from './god';
 import { canvasOf, h } from './ui/dom';
 import { account, portrait, topbar } from './ui/parts';
 
-export interface Screen { el: HTMLElement; dispose?(): void }
+export interface Screen {
+  el: HTMLElement;
+  dispose?(): void;
+  /** The god-mode code was typed while this screen was showing. */
+  godCode?(): void;
+}
 
 const root = document.getElementById('app')!;
 let current: Screen | null = null;
@@ -94,6 +100,7 @@ if (shared && /^[a-z0-9]{8}$/.test(shared)) {
 }
 
 window.addEventListener('hashchange', route);
+listenForGodCode(() => (current?.godCode ? current.godCode() : armGod()));
 route();
 void connect().then((replaced) => {
   // A newer profile from the account changes the theme and records shown;

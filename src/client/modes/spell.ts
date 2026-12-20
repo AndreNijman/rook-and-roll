@@ -9,6 +9,7 @@ import { img, px, toCanvas } from '../art/pixel';
 import { play as sound } from '../audio';
 import { BOTS, type Bot } from '../bots';
 import { BoardView, type BoardState, type Mark, type Pieces } from '../board/view';
+import { armGod, takeArmedGod } from '../god';
 import { Relay, type Link } from '../net';
 import { LEVELS, botAction, type Action } from '../../spell/bot';
 import {
@@ -23,7 +24,6 @@ import { currentTheme, modal, pieceIcon, playerBar, playerPortrait, portrait, to
 import type { Screen } from '../main';
 
 const SAVE = 'rookroll:spellgame';
-const CODE = 'qtpzbm';
 
 /** Three of the usual faces, at the three strengths of the spell bot. */
 const FOES: { bot: Bot; level: number; title: string; blurb: string }[] = [
@@ -112,7 +112,7 @@ function lobby(): Screen {
         },
       }, 'Play'))));
   render();
-  return { el };
+  return { el, godCode: armGod };
 }
 
 // ---------- the game ----------
@@ -142,7 +142,6 @@ function gameScreen(saved: Saved, onlineId?: string): Screen {
   let thinking = false;
   let token = 0;
   let timeStop = false;
-  let typed = '';
   let shown = false;
 
   const host = h('div.board-host');
@@ -719,19 +718,22 @@ function gameScreen(saved: Saved, onlineId?: string): Screen {
 
   const keys = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === 'Escape' && aim) { aim = null; render(false); return; }
-    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
-    typed = (typed + e.key.toLowerCase()).slice(-CODE.length);
-    if (typed === CODE) unlock();
+    if (e.key === 'Escape' && aim) { aim = null; render(false); }
   };
   window.addEventListener('keydown', keys);
 
   board.setOrientation(foe === 'local' ? 'w' : me());
   render(false);
+  if (!net && takeArmedGod()) unlock();
   kick();
 
   return {
     el,
+    godCode() {
+      if (net) toast('God mode is off in online games.');
+      else if (god) toast('God mode is already on.');
+      else unlock();
+    },
     dispose() { token++; clearInterval(clockTimer); relay?.close(); window.removeEventListener('keydown', keys); for (const n of document.querySelectorAll('.flung, .meteor')) n.remove(); },
   };
 }
