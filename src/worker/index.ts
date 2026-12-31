@@ -18,7 +18,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { Match, type MatchState, type Seat } from '../server/match';
 import { current, fresh, rateGame, shown, type Stored } from '../server/ratings';
 import {
-  CATEGORIES, GAME_ID, categoryOf, isTimeControl,
+  CATEGORIES, GAME_ID, UNTIMED_TC, categoryOf, isTimeControl,
   type Category, type GameClientMsg, type GameServerMsg, type LobbyClientMsg, type LobbyServerMsg,
   type PlayerInfo, type Side, type TimeControl, type Variant,
 } from '../shared/online';
@@ -29,7 +29,7 @@ export interface Env {
 }
 
 const MAX_FRAME = 2048;
-const variantOf = (v: unknown): Variant => (v === 'spell' ? 'spell' : 'standard');
+const variantOf = (v: unknown): Variant => (v === 'spell' || v === 'quantum' ? v : 'standard');
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const GUEST = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -163,7 +163,7 @@ export class Lobby extends DurableObject<Env> {
       const r = this.stored(who.pid, cat, now);
       if (r) ratings[cat] = { ...shown(r), games: r.games };
     }
-    send(server, { t: 'hello', name: who.name, account: who.account, ratings, variants: ['spell'] });
+    send(server, { t: 'hello', name: who.name, account: who.account, ratings, variants: ['spell', 'quantum'] });
     this.counts();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -177,7 +177,9 @@ export class Lobby extends DurableObject<Env> {
       ws.serializeAttachment(tag);
     } else if (msg.t === 'seek' && isTimeControl(msg.tc)) {
       const variant = variantOf(msg.variant);
-      // Ratings are for standard chess; Spell Chess is always casual.
+      // Quantum Chess has no clock, so all its seekers wait together.
+      const tc = variant === 'quantum' ? UNTIMED_TC : msg.tc;
+      // Ratings are for standard chess; the variants are always casual.
       const rated = Boolean(msg.rated) && tag.account && variant === 'standard';
       const rating = rated ? (this.stored(tag.pid, categoryOf(msg.tc), Date.now())?.rating ?? 1500) : 1500;
       // One seek per player, whichever tab it came from.
@@ -185,15 +187,15 @@ export class Lobby extends DurableObject<Env> {
         const t = other.deserializeAttachment() as LobbyTag;
         if (other !== ws && t.pid === tag.pid && t.seek) { delete t.seek; other.serializeAttachment(t); }
       }
-      tag.seek = { tc: msg.tc, rated, since: Date.now(), rating, variant };
+      tag.seek = { tc, rated, since: Date.now(), rating, variant };
       ws.serializeAttachment(tag);
-      send(ws, { t: 'seeking', tc: msg.tc, rated, variant });
+      send(ws, { t: 'seeking', tc, rated, variant });
       await this.match();
     } else if (msg.t === 'friend' && isTimeControl(msg.tc)) {
       const side: Side = msg.side === 'w' || msg.side === 'b' ? msg.side : Math.random() < 0.5 ? 'w' : 'b';
-      const id = newId();
+      const id = newId(), variant = variantOf(msg.variant);
       const me: Seat = { pid: tag.pid, info: { name: tag.name, account: tag.account } };
-      await game(this.env, id).init({ id, tc: msg.tc, rated: false, seats: side === 'w' ? { w: me, b: null } : { w: null, b: me }, variant: variantOf(msg.variant), seed: newSeed() });
+      await game(this.env, id).init({ id, tc: variant === 'quantum' ? UNTIMED_TC : msg.tc, rated: false, seats: side === 'w' ? { w: me, b: null } : { w: null, b: me }, variant, seed: newSeed() });
       send(ws, { t: 'created', id });
     }
     this.counts();
@@ -250,16 +252,18 @@ export class Lobby extends DurableObject<Env> {
     const sockets = this.ctx.getWebSockets();
     const seeking: Partial<Record<TimeControl, number>> = {};
     const spell: Partial<Record<TimeControl, number>> = {};
+    let quantum = 0;
     const online = new Set<string>();
     for (const ws of sockets) {
       const t = ws.deserializeAttachment() as LobbyTag | null;
       if (!t?.pid) continue;
       online.add(t.pid);
+      if (t.seek?.variant === 'quantum') { quantum++; continue; }
       // Older stored seeks have no variant: they are standard.
       const tally = t.seek?.variant === 'spell' ? spell : seeking;
       if (t.seek) tally[t.seek.tc] = (tally[t.seek.tc] ?? 0) + 1;
     }
-    for (const ws of sockets) send(ws, { t: 'counts', seeking, spell, online: online.size });
+    for (const ws of sockets) send(ws, { t: 'counts', seeking, spell, quantum, online: online.size });
   }
 }
 

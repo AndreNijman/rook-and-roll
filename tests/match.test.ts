@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Match } from '../src/server/match';
 import { rateGame, fresh } from '../src/server/ratings';
-import { FIRST_MOVE_MS, CLAIM_MS, canMate, categoryOf } from '../src/shared/online';
+import { FIRST_MOVE_MS, CLAIM_MS, CLAIM_UNTIMED_MS, IDLE_MS, UNTIMED_TC, canMate, categoryOf } from '../src/shared/online';
 
 const seat = (pid: string) => ({ pid, info: { name: pid, account: true } });
 const game = (now = 0) => Match.create({ id: 'abcd1234', tc: '3+2', rated: true, seats: { w: seat('W'), b: seat('B') } }, now);
@@ -232,6 +232,56 @@ describe('Match: Spell Chess', () => {
     expect(m.s.drawOffer).toBeNull();
     expect(m.resign('W', 30)).toBeNull();
     expect(m.s.result).toEqual({ winner: 'b', reason: 'resignation' });
+    expect(m.rematch('W')).toBe(false);
+    expect(m.rematch('B')).toBe(true);
+  });
+});
+
+describe('Quantum Chess online', () => {
+  const quantum = (now = 0) => Match.create({ id: 'abcd1234', tc: UNTIMED_TC, rated: true, seats: { w: seat('W'), b: seat('B') }, variant: 'quantum', seed: 9 }, now);
+  const day = 24 * 3600_000;
+
+  it('plays by the quantum rules, casually, and survives storage', () => {
+    let m = quantum();
+    expect(m.s.rated).toBe(false);
+    expect(m.act('B', { f: 52, t: 36, k: 'dbl' }, 0, 1)).toBe('Not your turn.');
+    expect(m.act('W', { f: 12, t: 36 }, 0, 1)).toBe('Illegal move.');
+    expect(m.act('W', { f: 6, t: 21, k: 'sup', sq: [21, 23] }, 0, 1)).toBeNull();
+    expect(m.act('W', { f: 6, t: 21, k: 'sup', sq: [21, 23] }, 0, 2)).toBeNull(); // a resend
+    expect(m.s.quantum).toHaveLength(1);
+    expect(m.move('B', 'e7e5', 0, 3)).toBe('Illegal move.');
+    m = new Match(JSON.parse(JSON.stringify(m.s)));
+    expect(m.turn).toBe('b');
+    expect(m.quantum!.state.b[23]!.g).toBeGreaterThan(0);
+    expect(m.view(5)).toMatchObject({ variant: 'quantum', turn: 'b', quantum: { seed: 9, acts: [{ f: 6 }] } });
+  });
+
+  it('has no clock: hours go by, and only a deserted game ends', () => {
+    const m = quantum();
+    m.act('W', { f: 12, t: 28, k: 'dbl' }, 0, 1);
+    expect(m.view(2).firstMoveBy).toBeUndefined();
+    m.act('B', { f: 52, t: 36, k: 'dbl' }, 1, 2);
+    expect(m.tick(5 * day)).toBe(false);
+    expect(m.left('w', 5 * day)).toBe(m.s.clocks.w);
+    m.setGone('w', true, 5 * day);
+    expect(m.claim('B', 5 * day + CLAIM_MS)).toBe('Your opponent is still here.');
+    expect(m.claim('B', 5 * day + CLAIM_UNTIMED_MS)).toBeNull();
+    expect(m.s.result).toEqual({ winner: 'b', reason: 'abandonment' });
+    const idle = quantum();
+    expect(idle.deadline()).toBe(IDLE_MS);
+    expect(idle.tick(IDLE_MS)).toBe(true);
+    expect(idle.s.result?.reason).toBe('aborted');
+  });
+
+  it('can be resigned, drawn and played again', () => {
+    const m = quantum();
+    m.act('W', { f: 12, t: 28, k: 'dbl' }, 0, 1);
+    m.act('B', { f: 52, t: 36, k: 'dbl' }, 1, 2);
+    m.draw('W', 3);
+    expect(m.s.drawOffer).toBe('w');
+    m.decline('B');
+    expect(m.resign('B', 4)).toBeNull();
+    expect(m.s.result).toEqual({ winner: 'w', reason: 'resignation' });
     expect(m.rematch('W')).toBe(false);
     expect(m.rematch('B')).toBe(true);
   });

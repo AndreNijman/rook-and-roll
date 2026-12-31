@@ -3,12 +3,13 @@
 // authoritative; it sends the whole game after every change, since a chess
 // game is a few hundred bytes.
 
+import type { QuantumAct } from '../quantum/game';
 import type { Act } from '../spell/game';
 
 export type Side = 'w' | 'b';
 
-/** Standard chess, or Spell Chess (src/spell). Spell games are always casual. */
-export type Variant = 'standard' | 'spell';
+/** Standard chess, Spell Chess (src/spell) or Quantum Chess (src/quantum). Variants are always casual. */
+export type Variant = 'standard' | 'spell' | 'quantum';
 
 /** Minutes + increment seconds, as on every chess site. */
 export const TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'] as const;
@@ -19,6 +20,13 @@ export function clockOf(tc: TimeControl): { base: number; inc: number } {
   const [m, s] = tc.split('+').map(Number);
   return { base: m * 60_000, inc: s * 1000 };
 }
+
+/** Quantum Chess has no clock. Its games carry this time control because every game has one, and never read it. */
+export const UNTIMED_TC: TimeControl = '30+0';
+/** With no clock to run out, a player who leaves gets longer to come back... */
+export const CLAIM_UNTIMED_MS = 120_000;
+/** ...and a game nobody has touched for this long is dropped. */
+export const IDLE_MS = 14 * 24 * 3600_000;
 
 export type Category = 'bullet' | 'blitz' | 'rapid' | 'classical';
 export const CATEGORIES: Category[] = ['bullet', 'blitz', 'rapid', 'classical'];
@@ -63,10 +71,12 @@ export interface GameView {
   status: Status;
   players: Record<Side, PlayerInfo | null>;
   /** Absent for standard chess. */
-  variant?: 'spell';
+  variant?: 'spell' | 'quantum';
+  /** Quantum Chess: the seed and every move so far. */
+  quantum?: { seed: number; acts: QuantumAct[] };
   /** Spell Chess: the shuffle seed and every action so far; replaying them gives the position. */
   spell?: { seed: number; acts: Act[] };
-  /** Spell Chess: whose clock is running (a turn can take several actions). */
+  /** Variants: whose turn it is (in Spell Chess a turn can take several actions). */
   turn?: Side;
   /** Moves in UCI. */
   moves: string[];
@@ -90,8 +100,8 @@ export interface GameView {
 
 export type GameClientMsg =
   | { t: 'move'; uci: string; ply: number }
-  /** Spell Chess: `n` is how many actions the sender has seen, so a resend is ignored. */
-  | { t: 'act'; act: Act; n: number }
+  /** Variants: `n` is how many actions the sender has seen, so a resend is ignored. */
+  | { t: 'act'; act: Act | QuantumAct; n: number }
   | { t: 'resign' }
   | { t: 'abort' }
   | { t: 'draw' }
@@ -110,7 +120,7 @@ export type LobbyClientMsg =
 
 export type LobbyServerMsg =
   | { t: 'hello'; name: string; account: boolean; ratings: Partial<Record<Category, Rated & { games: number }>>; /** Variants this relay can host besides standard chess. */ variants?: Variant[] }
-  | { t: 'counts'; seeking: Partial<Record<TimeControl, number>>; /** Seekers per time control for Spell Chess. */ spell?: Partial<Record<TimeControl, number>>; online: number }
+  | { t: 'counts'; seeking: Partial<Record<TimeControl, number>>; /** Seekers per time control for Spell Chess. */ spell?: Partial<Record<TimeControl, number>>; /** Seekers for Quantum Chess. */ quantum?: number; online: number }
   | { t: 'seeking'; tc: TimeControl; rated: boolean; variant?: Variant }
   | { t: 'matched'; id: string }
   | { t: 'created'; id: string }

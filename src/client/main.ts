@@ -11,7 +11,9 @@ import { pickScreen } from './modes/pick';
 import { onlineGame, onlineLobby } from './modes/online';
 import { puzzlesScreen } from './modes/puzzles';
 import { playScreen, savedGame } from './modes/play';
+import { quantumPlayScreen, quantumScreen } from './modes/quantum';
 import { spellScreen } from './modes/spell';
+import { quantumTile } from './quantum/door';
 import { BOTS } from './bots';
 import { armGod, listenForGodCode } from './god';
 import { canvasOf, h } from './ui/dom';
@@ -45,6 +47,8 @@ function route(): void {
   if (hash === 'rush') return show(puzzlesScreen(true));
   if (hash === 'online') return show(onlineLobby());
   if (hash === 'spell') return show(spellScreen());
+  if (hash === 'quantum') return show(quantumScreen());
+  if (hash === 'quantum/play') return show(quantumPlayScreen() ?? quantumScreen());
   const game = hash.match(/^online\/([a-z0-9]{8})$/);
   if (game) return show(onlineGame(game[1]));
   show(homeScreen());
@@ -85,7 +89,8 @@ function homeScreen(): Screen {
         tile('online', 'Play online', 'Rated games against people, or a link for a friend.'),
         tile('puzzles', 'Puzzles', 'Rated tactics that keep pace with you, and Puzzle Rush against the clock.'),
         tile('analysis', 'Analysis', 'Explore positions with the engine, import a game, review it.'),
-        tile('spell', 'Spell Chess', 'Chess with a hand of spells, against a bot, a friend or online. Capture to draw a card, cast one a turn.')),
+        tile('spell', 'Spell Chess', 'Chess with a hand of spells, against a bot, a friend or online. Capture to draw a card, cast one a turn.'),
+        quantumTile()),
       h('p.credits', {}, 'Engine: ', h('a', { href: 'https://stockfishchess.org', target: '_blank', rel: 'noopener' }, 'Stockfish'), ' (GPLv3, ', h('a', { href: 'engine/COPYING.txt', target: '_blank' }, 'licence'), ').')));
   return { el };
 }

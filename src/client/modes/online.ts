@@ -13,6 +13,7 @@ import { Relay, type Link } from '../net';
 import { h, toast } from '../ui/dom';
 import { currentTheme, modal, moveList, playerBar, playerPortrait, topbar } from '../ui/parts';
 import type { Screen } from '../main';
+import { quantumOnlineScreen } from './quantum';
 import { spellOnlineScreen } from './spell';
 import {
   CATEGORIES, CLAIM_MS, TIME_CONTROLS, categoryOf,
@@ -164,7 +165,7 @@ export function onlineGame(id: string): Screen {
   let shownEnd = false;
   let pending: string | null = null;
   let link: Link = 'connecting';
-  let spell: Screen | null = null;
+  let variant: Screen | null = null;
 
   const host = h('div.board-host');
   const board = new BoardView(host);
@@ -399,13 +400,13 @@ export function onlineGame(id: string): Screen {
       h('p', {}, 'This game does not exist, or it ended a while ago.'), h('a.button.primary', { href: '#online' }, 'Play online')));
   };
   relay.onMessage = (m) => {
-    if (m.t === 'game' && !g && m.game.variant === 'spell') {
-      // A Spell Chess game has its own screen, with its own connection.
+    if (m.t === 'game' && !g && m.game.variant) {
+      // A variant has its own screen, with its own connection.
       relay.close();
       clearInterval(clockTimer);
       window.removeEventListener('keydown', keys);
-      spell = spellOnlineScreen(id);
-      el.replaceWith(spell.el);
+      variant = m.game.variant === 'quantum' ? quantumOnlineScreen(id) : spellOnlineScreen(id);
+      el.replaceWith(variant.el);
       return;
     }
     if (m.t === 'error') {
@@ -442,7 +443,7 @@ export function onlineGame(id: string): Screen {
 
   return {
     el,
-    dispose() { clearInterval(clockTimer); window.removeEventListener('keydown', keys); relay.close(); spell?.dispose?.(); },
-    godCode() { if (spell?.godCode) spell.godCode(); else armGod(); },
+    dispose() { clearInterval(clockTimer); window.removeEventListener('keydown', keys); relay.close(); variant?.dispose?.(); },
+    godCode() { if (variant?.godCode) variant.godCode(); else armGod(); },
   };
 }
