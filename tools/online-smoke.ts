@@ -189,6 +189,39 @@ const all = (g: { c: Game }[], t: (v: GameView) => boolean) => Promise.all(g.map
   w.c.close(); bl.c.close(); next.c.close();
 }
 
+// 4c. Quantum Chess: one untimed queue, friend links, and the relay checks every move.
+{
+  const a = player(), b = player();
+  const la = await lobbyFor(a), lb = await lobbyFor(b);
+  la.send({ t: 'seek', tc: '1+0', rated: true, variant: 'quantum' });
+  const seeking = await la.next('seeking');
+  check(seeking.variant === 'quantum' && !seeking.rated, 'a Quantum Chess seek is casual');
+  await lb.next('counts', (m) => m.quantum === 1);
+  lb.send({ t: 'seek', tc: '10+0', rated: false, variant: 'quantum' });
+  const [ma, mb] = await Promise.all([la.next('matched'), lb.next('matched')]);
+  check(ma.id === mb.id, 'Quantum Chess seekers are paired whatever time control they name');
+  la.close(); lb.close();
+  const ga = await join(ma.id, a), gb = await join(ma.id, b);
+  const w = ga.you === 'w' ? ga : gb, bl = ga.you === 'w' ? gb : ga;
+  const n = (v: GameView) => v.quantum?.acts.length ?? 0;
+  check(w.game.variant === 'quantum' && w.game.firstMoveBy === undefined, 'the game has no first-move timer');
+  w.c.send({ t: 'act', act: { f: 12, t: 44 }, n: 0 });
+  check((await w.c.next('error')).message === 'Illegal move.', 'an impossible move is refused');
+  w.c.send({ t: 'act', act: { f: 6, t: 21, k: 'sup', sq: [21, 23] }, n: 0 }); await all([w, bl], (v) => n(v) === 1);
+  bl.c.send({ t: 'act', act: { f: 52, t: 44 }, n: 1 }); await all([w, bl], (v) => n(v) === 2 && v.turn === 'w');
+  bl.c.close();
+  const back = await join(ma.id, bl === ga ? a : b);
+  check(n(back.game) === 2 && back.you === 'b', 'a player who reconnects gets the whole game back');
+  w.c.send({ t: 'resign' });
+  const end = await back.c.next('game', (m) => m.game.status === 'over');
+  check(end.game.result?.winner === 'b', 'resigning ends it');
+  w.c.send({ t: 'rematch' }); back.c.send({ t: 'rematch' });
+  const re = await w.c.next('game', (m) => Boolean(m.game.rematchId));
+  const next = await join(re.game.rematchId!, a);
+  check(next.game.variant === 'quantum' && next.game.quantum?.seed !== end.game.quantum?.seed, 'a rematch is Quantum Chess again, in a new universe');
+  w.c.close(); back.c.close(); next.c.close();
+}
+
 // 5. Nobody moves: the Durable Object's alarm aborts the game after FIRST_MOVE_MS.
 if (!process.env.QUICK) {
   const { w, b } = await quickMatch(player(), player(), false);

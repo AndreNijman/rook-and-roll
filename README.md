@@ -18,6 +18,9 @@ Pixel-art chess for [games.andrenijman.com](https://games.andrenijman.com), serv
 - **Spell Chess**: chess with a hand of spell cards, against a three-strength bot or a
   friend on the same board, or online (quick match or a friend link, always casual). Every
   capture draws from a personal deck of 18 spells; hold three, cast one a turn.
+- **Quantum Chess**: every piece has its own broken physics, the board slides around, and
+  there is no clock. Against the nine bots or online (quick match or a friend link, always
+  casual). It is drawn in smooth SVG on purpose, to clash with everything else.
 
 Signed-in games accounts keep their profile (board theme, bot record, puzzle rating) on
 the games guard at `/_guard/profile`; guests keep it in the browser.
@@ -34,6 +37,7 @@ npm run relay:dev                         # the online relay on :8797
 VITE_RELAY=ws://localhost:8797/ws npm run dev   # client against it
 npm run test:online                       # drive the relay with fake players
 npx tsx tools/spell-balance.ts            # bot-vs-bot Spell Chess games, per-spell numbers
+npx tsx tools/quantum-ladder.ts pip rook 10   # Quantum Chess bots against each other
 ```
 
 ## Online relay
@@ -67,6 +71,28 @@ has its own quick-match queue and is never rated. God powers are refused by the 
 
 The screen is `src/client/modes/spell.ts`. The board view only gained optional overlays
 (`marks`, `targets`, translucent pieces), which the other modes never set.
+
+## Quantum Chess
+
+The rules are in `src/quantum/`, with no DOM and no chess.js:
+
+- `engine.ts`: the state and every rule. `apply` is pure, and everything that looks random
+  (which line slides, which anomaly strikes, where a coloured square jumps) is derived from
+  the game's seed and the move number, so the page, the bot and the relay always agree.
+- `bot.ts`: an alpha-beta search with nine strengths. Stockfish cannot play these rules, so
+  it only gives a hunch: when the position is close enough to ordinary chess (`fen.ts`), the
+  move the chosen bot would play there gets a bonus. The bots' ratings are for ordinary
+  chess; nobody has measured them here.
+- `game.ts`: a game as a seed plus a list of moves, as in Spell Chess.
+
+Online, a game's `variant` is `quantum`. It carries a time control because every game does,
+but no clock runs: a game ends by its result, a resignation, an agreed draw, a claim two
+minutes after a player leaves, or 14 days without a move. The page offers online play only
+once the relay's `hello` lists `quantum`, so **deploy the relay** for it to switch on.
+
+The screens are `src/client/modes/quantum.ts` and `src/client/quantum/`. The menu card
+(`door.ts`) opens by dragging its two entangled halves into each other, or with the arrow
+keys or Enter.
 
 ## Engine
 
